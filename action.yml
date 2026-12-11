@@ -29,10 +29,10 @@ inputs:
     description: 'Defaults to true, will print stats on restore, then zero them for run-specific stats on save'
   buildcache_tag:
     required: false
-    default: "latest"
-    description: "Explicitly provide the tag for the release of buildcache to be used. ie. `v0.27.7`"
+    default: "v0.33.2"
+    description: "Tag of the buildcache GitLab release to use (gitlab.com/bits-n-bites/buildcache). `latest` maps to the pinned default v0.33.2"
 runs:
-  using: 'node16'
+  using: 'node24'
   main: 'dist/restore/index.js'
   post: 'dist/save/index.js'
 branding:

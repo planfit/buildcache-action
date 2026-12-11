@@ -1,13 +1,11 @@
 import * as cache from '@actions/cache'
 import * as core from '@actions/core'
 import * as exec from '@actions/exec'
-import * as github from '@actions/github'
 import * as io from '@actions/io'
 import * as path from 'path'
 import * as toolcache from '@actions/tool-cache'
 
 import {
-  getAccessToken,
   getCacheDir,
   getCacheKeys,
   getEnvVar,
@@ -17,10 +15,15 @@ import {
   zeroStats
 } from './lib'
 
-// Downloads the latest buildcache release for this OS
-// accessToken is a valid github token to access APIs
+// buildcache moved its releases from GitHub (mbitsnbites/buildcache, now 404) to GitLab.
+// We pin a known-good release instead of resolving "latest" so upstream moves cannot break CI again.
+export const DEFAULT_BUILDCACHE_TAG = 'v0.33.2'
+const GITLAB_RELEASE_BASE =
+  'https://gitlab.com/api/v4/projects/49153623/packages/generic/releases'
+
+// Downloads the pinned buildcache release for this OS
 // returns path to the downloaded file
-export async function downloadLatest(accessToken: string): Promise<string> {
+export async function downloadLatest(): Promise<string> {
   // Determine correct file name
   let filename = 'buildcache-macos.zip' // our default
   switch (process.platform) {
@@ -28,41 +31,21 @@ export async function downloadLatest(accessToken: string): Promise<string> {
       filename = 'buildcache-windows.zip'
       break
     case 'linux':
-      filename = 'buildcache-linux.tar.gz'
+      filename =
+        process.arch === 'arm64'
+          ? 'buildcache-linux-arm64.tar.gz'
+          : 'buildcache-linux-amd64.tar.gz'
       break
   }
   core.info(`buildcache: release file based on runner os is ${filename}`)
 
-  // Grab the releases page for the for the buildcache project
-  const octokit = github.getOctokit(accessToken)
+  const inputTag = core.getInput('buildcache_tag')
+  const buildcacheTag =
+    !inputTag || inputTag.toLowerCase() === 'latest'
+      ? DEFAULT_BUILDCACHE_TAG
+      : inputTag
 
-  // Should we get the latest, or has the user provided a tag?
-  const buildcacheTag = core.getInput('buildcache_tag')
-  let releaseInfo
-  if (!buildcacheTag || buildcacheTag.toLowerCase() === 'latest') {
-    releaseInfo = await octokit.rest.repos.getLatestRelease({
-      owner: 'mbitsnbites',
-      repo: 'buildcache'
-    })
-  } else {
-    releaseInfo = await octokit.rest.repos.getReleaseByTag({
-      owner: 'mbitsnbites',
-      repo: 'buildcache',
-      tag: buildcacheTag
-    })
-    if (!releaseInfo) {
-      throw new Error(
-        `Unable to find a buildcache release with tag '${buildcacheTag}'`
-      )
-    }
-  }
-
-  // core.info(`Got release info: ${JSON.stringify(releaseInfo, null, 2)}`)
-  const buildCacheReleaseUrl = `https://github.com/mbitsnbites/buildcache/releases/download/${releaseInfo.data.tag_name}/${filename}`
-
-  if (!buildCacheReleaseUrl) {
-    throw new Error('Unable to determine release URL for buildcache')
-  }
+  const buildCacheReleaseUrl = `${GITLAB_RELEASE_BASE}/${buildcacheTag}/${filename}`
   core.info(`buildcache: installing from ${buildCacheReleaseUrl}`)
   const buildcacheReleasePath = await toolcache.downloadTool(
     buildCacheReleaseUrl
@@ -148,7 +131,7 @@ async function restore(): Promise<void> {
 
 async function run(): Promise<void> {
   try {
-    const downloadPath = await downloadLatest(getAccessToken())
+    const downloadPath = await downloadLatest()
     await install(downloadPath)
     await configure()
     await restore()
